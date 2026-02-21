@@ -10,7 +10,7 @@ test.describe("Homepage", () => {
     await expect(welcomeScreen).toBeVisible();
 
     const title = page.getByTestId("welcome-title");
-    await expect(title).toHaveText("ChatGPT Clone");
+    await expect(title).toHaveText("ChatGPT");
   });
 
   test("should display suggestion cards", async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe("Homepage", () => {
   test("should display the chat input", async ({ page }) => {
     const chatInput = page.getByTestId("chat-input");
     await expect(chatInput).toBeVisible();
-    await expect(chatInput).toHaveAttribute("placeholder", "Send a message...");
+    await expect(chatInput).toHaveAttribute("placeholder", "Message ChatGPT...");
   });
 
   test("should display the send button", async ({ page }) => {
@@ -40,9 +40,9 @@ test.describe("Homepage", () => {
     await expect(sendButton).toBeEnabled();
   });
 
-  test("should display header with app name", async ({ page }) => {
+  test("should display header with New Chat", async ({ page }) => {
     const headerTitle = page.getByTestId("header-title");
-    await expect(headerTitle).toHaveText("ChatGPT Clone");
+    await expect(headerTitle).toHaveText("New Chat");
   });
 
   test("should display the sidebar with new chat button", async ({ page }) => {
@@ -51,6 +51,6 @@ test.describe("Homepage", () => {
 
     const newChatButton = page.getByTestId("new-chat-button");
     await expect(newChatButton).toBeVisible();
-    await expect(newChatButton).toContainText("New Chat");
+    await expect(newChatButton).toContainText("New chat");
   });
 });

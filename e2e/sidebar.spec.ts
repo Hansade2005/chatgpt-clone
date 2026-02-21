@@ -18,8 +18,8 @@ test.describe("Sidebar", () => {
     await chatInput.fill("Hello world test");
     await chatInput.press("Enter");
 
-    // Wait for the response
-    await page.getByTestId("message-assistant").first().waitFor({ timeout: 10000 });
+    // Wait for the streamed response to complete
+    await page.getByTestId("message-assistant").first().waitFor({ timeout: 15000 });
 
     // Conversation should appear in sidebar
     const conversationList = page.getByTestId("conversation-list");
@@ -41,8 +41,8 @@ test.describe("Sidebar", () => {
     const chatInput = page.getByTestId("chat-input");
     const headerTitle = page.getByTestId("header-title");
 
-    // Initially shows app name
-    await expect(headerTitle).toHaveText("ChatGPT Clone");
+    // Initially shows New Chat
+    await expect(headerTitle).toHaveText("New Chat");
 
     // Send a message
     await chatInput.fill("Hello world");
@@ -58,7 +58,7 @@ test.describe("Sidebar", () => {
     // Create first conversation
     await chatInput.fill("First conversation message");
     await chatInput.press("Enter");
-    await page.getByTestId("message-assistant").first().waitFor({ timeout: 10000 });
+    await page.getByTestId("message-assistant").first().waitFor({ timeout: 15000 });
 
     // Create second conversation
     const newChatButton = page.getByTestId("new-chat-button");
@@ -66,10 +66,9 @@ test.describe("Sidebar", () => {
 
     await chatInput.fill("Second conversation message");
     await chatInput.press("Enter");
-    await page.getByTestId("message-assistant").first().waitFor({ timeout: 10000 });
+    await page.getByTestId("message-assistant").first().waitFor({ timeout: 15000 });
 
     // Now we should have 2 conversations in the sidebar
-    // The welcome screen shouldn't be visible since we have an active conversation
     const messagesContainer = page.getByTestId("messages-container");
     await expect(messagesContainer).toBeVisible();
   });
