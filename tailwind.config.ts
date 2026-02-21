@@ -6,19 +6,27 @@ const config: Config = {
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
+  darkMode: "class",
   theme: {
     extend: {
-      colors: {
-        "chat-bg": "#343541",
-        "chat-sidebar": "#202123",
-        "chat-input": "#40414f",
-        "chat-hover": "#2a2b32",
-        "chat-border": "#4d4d4f",
-        "chat-user": "#343541",
-        "chat-assistant": "#444654",
+      typography: {
+        DEFAULT: {
+          css: {
+            maxWidth: "none",
+          },
+        },
+        invert: {
+          css: {
+            "--tw-prose-body": "rgb(209 213 219)",
+            "--tw-prose-headings": "rgb(243 244 246)",
+            "--tw-prose-links": "rgb(96 165 250)",
+            "--tw-prose-bold": "rgb(243 244 246)",
+            "--tw-prose-code": "rgb(110 231 183)",
+          },
+        },
       },
     },
   },
-  plugins: [],
+  plugins: [require("@tailwindcss/typography")],
 };
 export default config;

@@ -1,27 +1,51 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { v4 as uuidv4 } from "uuid";
 import Sidebar from "@/components/Sidebar";
 import ChatMessage from "@/components/ChatMessage";
 import ChatInput from "@/components/ChatInput";
 import WelcomeScreen from "@/components/WelcomeScreen";
-import { Conversation, Message } from "@/types/chat";
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
+import { Conversation, Message, ModelId } from "@/types/chat";
+import {
+  getAllConversations,
+  saveConversation,
+  deleteConversation as deleteConversationFromDB,
+} from "@/lib/chatStore";
+import { Menu, PanelLeftClose } from "lucide-react";
 
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<ModelId>("gpt-4o");
+  const [loaded, setLoaded] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const activeConversation = conversations.find(
     (c) => c.id === activeConversationId
   );
 
+  // Load conversations from IndexedDB on mount
+  useEffect(() => {
+    async function load() {
+      try {
+        const stored = await getAllConversations();
+        if (stored.length > 0) {
+          setConversations(stored);
+        }
+      } catch (e) {
+        console.error("Failed to load conversations:", e);
+      }
+      setLoaded(true);
+    }
+    load();
+  }, []);
+
+  // Auto-scroll to bottom
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
@@ -30,48 +54,72 @@ export default function Home() {
     scrollToBottom();
   }, [activeConversation?.messages, scrollToBottom]);
 
+  // Persist conversation to IndexedDB
+  const persistConversation = useCallback(async (conv: Conversation) => {
+    try {
+      await saveConversation(conv);
+    } catch (e) {
+      console.error("Failed to persist conversation:", e);
+    }
+  }, []);
+
   const createNewChat = useCallback(() => {
     const newConv: Conversation = {
-      id: generateId(),
+      id: uuidv4(),
       title: "New Chat",
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       messages: [],
+      model: selectedModel,
     };
     setConversations((prev) => [newConv, ...prev]);
     setActiveConversationId(newConv.id);
     setSidebarOpen(false);
+    persistConversation(newConv);
     return newConv;
-  }, []);
+  }, [selectedModel, persistConversation]);
 
   const handleSendMessage = useCallback(
     async (content: string) => {
       let targetConvId = activeConversationId;
+      let targetConv: Conversation | undefined;
 
       // Create a new conversation if none is active
       if (!targetConvId) {
         const newConv = createNewChat();
         targetConvId = newConv.id;
+        targetConv = newConv;
       }
 
       // Add user message
       const userMessage: Message = {
-        id: generateId(),
+        id: uuidv4(),
         role: "user",
         content,
         created_at: new Date().toISOString(),
       };
 
+      // Add placeholder assistant message for streaming
+      const assistantMessageId = uuidv4();
+      const assistantMessage: Message = {
+        id: assistantMessageId,
+        role: "assistant",
+        content: "",
+        created_at: new Date().toISOString(),
+        model: selectedModel,
+        isStreaming: true,
+      };
+
       setConversations((prev) =>
         prev.map((conv) => {
           if (conv.id !== targetConvId) return conv;
-          const updatedMessages = [...conv.messages, userMessage];
+          const updatedMessages = [...conv.messages, userMessage, assistantMessage];
           return {
             ...conv,
             messages: updatedMessages,
             title:
               conv.title === "New Chat"
-                ? content.slice(0, 30) + (content.length > 30 ? "..." : "")
+                ? content.slice(0, 40) + (content.length > 40 ? "..." : "")
                 : conv.title,
             updated_at: new Date().toISOString(),
           };
@@ -79,6 +127,11 @@ export default function Home() {
       );
 
       setIsLoading(true);
+      setIsStreaming(true);
+
+      // Abort controller for cancellation
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
 
       try {
         const response = await fetch("/api/chat", {
@@ -87,59 +140,135 @@ export default function Home() {
           body: JSON.stringify({
             message: content,
             conversationId: targetConvId,
+            model: selectedModel,
           }),
+          signal: abortController.signal,
         });
 
-        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
 
-        if (response.ok) {
-          const assistantMessage: Message = {
-            id: generateId(),
-            role: "assistant",
-            content: data.message,
-            created_at: new Date().toISOString(),
-          };
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("No response body");
 
-          setConversations((prev) =>
-            prev.map((conv) => {
+        const decoder = new TextDecoder();
+        let fullContent = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          const chunk = decoder.decode(value, { stream: true });
+          const lines = chunk.split("\n\n").filter((line) => line.startsWith("data: "));
+
+          for (const line of lines) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.done) {
+                // Mark streaming as complete
+                setConversations((prev) => {
+                  const updated = prev.map((conv) => {
+                    if (conv.id !== targetConvId) return conv;
+                    return {
+                      ...conv,
+                      messages: conv.messages.map((msg) =>
+                        msg.id === assistantMessageId
+                          ? { ...msg, content: fullContent, isStreaming: false }
+                          : msg
+                      ),
+                    };
+                  });
+                  // Persist the final state
+                  const finalConv = updated.find((c) => c.id === targetConvId);
+                  if (finalConv) persistConversation(finalConv);
+                  return updated;
+                });
+              } else {
+                fullContent += data.content;
+                setConversations((prev) =>
+                  prev.map((conv) => {
+                    if (conv.id !== targetConvId) return conv;
+                    return {
+                      ...conv,
+                      messages: conv.messages.map((msg) =>
+                        msg.id === assistantMessageId
+                          ? { ...msg, content: fullContent }
+                          : msg
+                      ),
+                    };
+                  })
+                );
+              }
+            } catch {
+              // Skip malformed JSON
+            }
+          }
+        }
+      } catch (error) {
+        if ((error as Error).name === "AbortError") {
+          // User cancelled - mark streaming as done
+          setConversations((prev) => {
+            const updated = prev.map((conv) => {
               if (conv.id !== targetConvId) return conv;
               return {
                 ...conv,
-                messages: [...conv.messages, assistantMessage],
-                updated_at: new Date().toISOString(),
+                messages: conv.messages.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? {
+                        ...msg,
+                        content: msg.content || "*(Generation stopped)*",
+                        isStreaming: false,
+                      }
+                    : msg
+                ),
               };
-            })
-          );
+            });
+            const finalConv = updated.find((c) => c.id === targetConvId);
+            if (finalConv) persistConversation(finalConv);
+            return updated;
+          });
+        } else {
+          console.error("Failed to send message:", error);
+          setConversations((prev) => {
+            const updated = prev.map((conv) => {
+              if (conv.id !== targetConvId) return conv;
+              return {
+                ...conv,
+                messages: conv.messages.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? {
+                        ...msg,
+                        content:
+                          "Sorry, something went wrong. Please try again.",
+                        isStreaming: false,
+                      }
+                    : msg
+                ),
+              };
+            });
+            const finalConv = updated.find((c) => c.id === targetConvId);
+            if (finalConv) persistConversation(finalConv);
+            return updated;
+          });
         }
-      } catch (error) {
-        console.error("Failed to send message:", error);
-        const errorMessage: Message = {
-          id: generateId(),
-          role: "assistant",
-          content: "Sorry, something went wrong. Please try again.",
-          created_at: new Date().toISOString(),
-        };
-
-        setConversations((prev) =>
-          prev.map((conv) => {
-            if (conv.id !== targetConvId) return conv;
-            return {
-              ...conv,
-              messages: [...conv.messages, errorMessage],
-              updated_at: new Date().toISOString(),
-            };
-          })
-        );
       } finally {
         setIsLoading(false);
+        setIsStreaming(false);
+        abortControllerRef.current = null;
       }
     },
-    [activeConversationId, createNewChat]
+    [activeConversationId, createNewChat, selectedModel, persistConversation]
   );
+
+  const handleStopGenerating = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   const handleDeleteConversation = useCallback(
     (id: string) => {
       setConversations((prev) => prev.filter((c) => c.id !== id));
+      deleteConversationFromDB(id);
       if (activeConversationId === id) {
         setActiveConversationId(null);
       }
@@ -147,8 +276,34 @@ export default function Home() {
     [activeConversationId]
   );
 
+  const handlePinConversation = useCallback(
+    (id: string) => {
+      setConversations((prev) => {
+        const updated = prev.map((conv) =>
+          conv.id === id ? { ...conv, pinned: !conv.pinned } : conv
+        );
+        const conv = updated.find((c) => c.id === id);
+        if (conv) persistConversation(conv);
+        return updated;
+      });
+    },
+    [persistConversation]
+  );
+
+  // Show loading state while IndexedDB loads
+  if (!loaded) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#343541]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-2 border-white/20 border-t-emerald-400 rounded-full animate-spin" />
+          <p className="text-sm text-gray-400">Loading conversations...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen overflow-hidden bg-[#343541]">
       {/* Sidebar */}
       <Sidebar
         conversations={conversations}
@@ -156,9 +311,13 @@ export default function Home() {
         onSelectConversation={(id) => {
           setActiveConversationId(id);
           setSidebarOpen(false);
+          // Load model from conversation
+          const conv = conversations.find((c) => c.id === id);
+          if (conv?.model) setSelectedModel(conv.model);
         }}
         onNewChat={createNewChat}
         onDeleteConversation={handleDeleteConversation}
+        onPinConversation={handlePinConversation}
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
       />
@@ -166,28 +325,24 @@ export default function Home() {
       {/* Main Chat Area */}
       <main className="flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <header className="flex items-center gap-3 px-4 py-3 border-b border-chat-border bg-chat-bg">
+        <header className="flex items-center gap-3 px-4 py-2.5 border-b border-white/5 bg-[#343541]">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="md:hidden p-1"
+            className="p-1.5 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-white"
             data-testid="sidebar-toggle"
+            title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
+            {sidebarOpen ? (
+              <PanelLeftClose size={20} />
+            ) : (
+              <Menu size={20} />
+            )}
           </button>
-          <h1 className="text-sm font-medium" data-testid="header-title">
-            {activeConversation?.title || "ChatGPT Clone"}
+          <h1
+            className="text-sm font-medium text-gray-200 truncate"
+            data-testid="header-title"
+          >
+            {activeConversation?.title || "New chat"}
           </h1>
         </header>
 
@@ -195,30 +350,25 @@ export default function Home() {
         {!activeConversation || activeConversation.messages.length === 0 ? (
           <WelcomeScreen onSuggestionClick={handleSendMessage} />
         ) : (
-          <div className="flex-1 overflow-y-auto" data-testid="messages-container">
+          <div
+            className="flex-1 overflow-y-auto scrollbar-thin"
+            data-testid="messages-container"
+          >
             {activeConversation.messages.map((message) => (
               <ChatMessage key={message.id} message={message} />
             ))}
-            {isLoading && (
-              <div className="py-6 px-4 md:px-8 bg-chat-assistant" data-testid="loading-indicator">
-                <div className="max-w-3xl mx-auto flex gap-4">
-                  <div className="w-8 h-8 rounded-sm bg-green-600 flex items-center justify-center shrink-0 text-sm font-bold">
-                    AI
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
-                  </div>
-                </div>
-              </div>
-            )}
             <div ref={messagesEndRef} />
           </div>
         )}
 
         {/* Input */}
-        <ChatInput onSendMessage={handleSendMessage} isLoading={isLoading} />
+        <ChatInput
+          onSendMessage={handleSendMessage}
+          isLoading={isLoading}
+          onStopGenerating={handleStopGenerating}
+          selectedModel={selectedModel}
+          onModelChange={setSelectedModel}
+        />
       </main>
     </div>
   );
