@@ -5,147 +5,96 @@ import Sidebar from "@/components/Sidebar";
 import ChatMessage from "@/components/ChatMessage";
 import ChatInput from "@/components/ChatInput";
 import WelcomeScreen from "@/components/WelcomeScreen";
-import { Conversation, Message } from "@/types/chat";
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
+import ModelSelector from "@/components/ModelSelector";
+import { useConversations } from "@/lib/hooks";
+import { PanelLeftOpen, Share } from "lucide-react";
 
 export default function Home() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const {
+    conversations,
+    activeConversation,
+    activeConversationId,
+    setActiveConversationId,
+    isLoading,
+    isStreaming,
+    settings,
+    isInitialized,
+    createNewChat,
+    sendMessage,
+    stopStreaming,
+    deleteConversation,
+    clearAll,
+    renameConversation,
+    togglePin,
+    updateSettings,
+  } = useConversations();
 
-  const activeConversation = conversations.find(
-    (c) => c.id === activeConversationId
-  );
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTop =
+        messagesContainerRef.current.scrollHeight;
+    }
   }, []);
 
   useEffect(() => {
     scrollToBottom();
   }, [activeConversation?.messages, scrollToBottom]);
 
-  const createNewChat = useCallback(() => {
-    const newConv: Conversation = {
-      id: generateId(),
-      title: "New Chat",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      messages: [],
+  // Apply theme to html element
+  useEffect(() => {
+    document.documentElement.className = settings.theme;
+  }, [settings.theme]);
+
+  const toggleTheme = useCallback(() => {
+    updateSettings({ theme: settings.theme === "dark" ? "light" : "dark" });
+  }, [settings.theme, updateSettings]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === "o") {
+        e.preventDefault();
+        createNewChat();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === "s") {
+        e.preventDefault();
+        setSidebarOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [createNewChat]);
+
+  // Handle mobile sidebar
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setSidebarOpen(false);
+      }
     };
-    setConversations((prev) => [newConv, ...prev]);
-    setActiveConversationId(newConv.id);
-    setSidebarOpen(false);
-    return newConv;
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const handleSendMessage = useCallback(
-    async (content: string) => {
-      let targetConvId = activeConversationId;
+  if (!isInitialized) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-token-main-surface-primary">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-token-text-tertiary border-t-token-text-primary rounded-full animate-spin" />
+          <p className="text-sm text-token-text-secondary">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
-      // Create a new conversation if none is active
-      if (!targetConvId) {
-        const newConv = createNewChat();
-        targetConvId = newConv.id;
-      }
-
-      // Add user message
-      const userMessage: Message = {
-        id: generateId(),
-        role: "user",
-        content,
-        created_at: new Date().toISOString(),
-      };
-
-      setConversations((prev) =>
-        prev.map((conv) => {
-          if (conv.id !== targetConvId) return conv;
-          const updatedMessages = [...conv.messages, userMessage];
-          return {
-            ...conv,
-            messages: updatedMessages,
-            title:
-              conv.title === "New Chat"
-                ? content.slice(0, 30) + (content.length > 30 ? "..." : "")
-                : conv.title,
-            updated_at: new Date().toISOString(),
-          };
-        })
-      );
-
-      setIsLoading(true);
-
-      try {
-        const response = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: content,
-            conversationId: targetConvId,
-          }),
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          const assistantMessage: Message = {
-            id: generateId(),
-            role: "assistant",
-            content: data.message,
-            created_at: new Date().toISOString(),
-          };
-
-          setConversations((prev) =>
-            prev.map((conv) => {
-              if (conv.id !== targetConvId) return conv;
-              return {
-                ...conv,
-                messages: [...conv.messages, assistantMessage],
-                updated_at: new Date().toISOString(),
-              };
-            })
-          );
-        }
-      } catch (error) {
-        console.error("Failed to send message:", error);
-        const errorMessage: Message = {
-          id: generateId(),
-          role: "assistant",
-          content: "Sorry, something went wrong. Please try again.",
-          created_at: new Date().toISOString(),
-        };
-
-        setConversations((prev) =>
-          prev.map((conv) => {
-            if (conv.id !== targetConvId) return conv;
-            return {
-              ...conv,
-              messages: [...conv.messages, errorMessage],
-              updated_at: new Date().toISOString(),
-            };
-          })
-        );
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [activeConversationId, createNewChat]
-  );
-
-  const handleDeleteConversation = useCallback(
-    (id: string) => {
-      setConversations((prev) => prev.filter((c) => c.id !== id));
-      if (activeConversationId === id) {
-        setActiveConversationId(null);
-      }
-    },
-    [activeConversationId]
-  );
+  const handleSend = (content: string) => {
+    sendMessage(content);
+  };
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -153,72 +102,102 @@ export default function Home() {
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
-        onSelectConversation={(id) => {
-          setActiveConversationId(id);
-          setSidebarOpen(false);
-        }}
+        onSelectConversation={(id) => setActiveConversationId(id)}
         onNewChat={createNewChat}
-        onDeleteConversation={handleDeleteConversation}
+        onDeleteConversation={deleteConversation}
+        onRenameConversation={renameConversation}
+        onTogglePin={togglePin}
+        onClearAll={clearAll}
         isOpen={sidebarOpen}
-        onToggle={() => setSidebarOpen(!sidebarOpen)}
+        onToggle={() => setSidebarOpen((prev) => !prev)}
+        theme={settings.theme}
+        onToggleTheme={toggleTheme}
       />
 
       {/* Main Chat Area */}
-      <main className="flex-1 flex flex-col min-w-0">
+      <main className="flex-1 flex flex-col min-w-0 bg-token-main-surface-primary">
         {/* Header */}
-        <header className="flex items-center gap-3 px-4 py-3 border-b border-chat-border bg-chat-bg">
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="md:hidden p-1"
-            data-testid="sidebar-toggle"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
+        <header className="flex items-center justify-between px-3 py-2 h-12 shrink-0">
+          <div className="flex items-center gap-1">
+            {!sidebarOpen && (
+              <>
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors"
+                  data-testid="sidebar-toggle"
+                  title="Open sidebar (Ctrl+Shift+S)"
+                >
+                  <PanelLeftOpen className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={createNewChat}
+                  className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors"
+                  title="New chat (Ctrl+Shift+O)"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+              </>
+            )}
+            <ModelSelector
+              selectedModel={settings.selectedModel}
+              onModelChange={(model) =>
+                updateSettings({ selectedModel: model })
+              }
+            />
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors text-token-text-secondary"
+              title="Share conversation"
             >
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
-          <h1 className="text-sm font-medium" data-testid="header-title">
-            {activeConversation?.title || "ChatGPT Clone"}
-          </h1>
+              <Share className="w-5 h-5" />
+            </button>
+          </div>
         </header>
 
         {/* Messages / Welcome */}
         {!activeConversation || activeConversation.messages.length === 0 ? (
-          <WelcomeScreen onSuggestionClick={handleSendMessage} />
+          <WelcomeScreen onSuggestionClick={handleSend} />
         ) : (
-          <div className="flex-1 overflow-y-auto" data-testid="messages-container">
-            {activeConversation.messages.map((message) => (
-              <ChatMessage key={message.id} message={message} />
-            ))}
-            {isLoading && (
-              <div className="py-6 px-4 md:px-8 bg-chat-assistant" data-testid="loading-indicator">
-                <div className="max-w-3xl mx-auto flex gap-4">
-                  <div className="w-8 h-8 rounded-sm bg-green-600 flex items-center justify-center shrink-0 text-sm font-bold">
-                    AI
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.2s]" />
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0.4s]" />
-                  </div>
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
+          <div
+            ref={messagesContainerRef}
+            className="flex-1 overflow-y-auto scroll-smooth"
+            data-testid="messages-container"
+          >
+            <div className="pb-32">
+              {activeConversation.messages.map((message, index) => (
+                <ChatMessage
+                  key={message.id}
+                  message={message}
+                  isStreaming={
+                    isStreaming &&
+                    index === activeConversation.messages.length - 1 &&
+                    message.role === "assistant"
+                  }
+                />
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
           </div>
         )}
 
         {/* Input */}
-        <ChatInput onSendMessage={handleSendMessage} isLoading={isLoading} />
+        <ChatInput
+          onSendMessage={handleSend}
+          isLoading={isLoading}
+          isStreaming={isStreaming}
+          onStopStreaming={stopStreaming}
+        />
       </main>
     </div>
   );

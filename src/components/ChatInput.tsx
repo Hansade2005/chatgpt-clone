@@ -1,13 +1,28 @@
 "use client";
 
 import { useState, useRef, useEffect, KeyboardEvent } from "react";
+import {
+  ArrowUp,
+  Paperclip,
+  Mic,
+  Globe,
+  ImageIcon,
+  Square,
+} from "lucide-react";
 
 interface ChatInputProps {
   onSendMessage: (message: string) => void;
   isLoading: boolean;
+  isStreaming: boolean;
+  onStopStreaming: () => void;
 }
 
-export default function ChatInput({ onSendMessage, isLoading }: ChatInputProps) {
+export default function ChatInput({
+  onSendMessage,
+  isLoading,
+  isStreaming,
+  onStopStreaming,
+}: ChatInputProps) {
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -19,11 +34,19 @@ export default function ChatInput({ onSendMessage, isLoading }: ChatInputProps) 
     }
   }, [input]);
 
+  // Auto-focus on mount
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
   const handleSubmit = () => {
     const trimmed = input.trim();
     if (!trimmed || isLoading) return;
     onSendMessage(trimmed);
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -34,66 +57,77 @@ export default function ChatInput({ onSendMessage, isLoading }: ChatInputProps) 
   };
 
   return (
-    <div className="border-t border-chat-border bg-chat-bg p-4" data-testid="chat-input-container">
+    <div className="bg-token-main-surface-primary px-4 pb-4 pt-2" data-testid="chat-input-container">
       <div className="max-w-3xl mx-auto">
-        <div className="relative flex items-end bg-chat-input rounded-xl border border-chat-border shadow-lg">
+        <div className="relative flex flex-col bg-token-surface-primary rounded-2xl border border-token-border shadow-lg">
+          {/* Textarea */}
           <textarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Send a message..."
-            className="flex-1 bg-transparent text-white placeholder-gray-400 resize-none px-4 py-3 pr-12 outline-none text-sm max-h-52"
+            placeholder="Message ChatGPT..."
+            className="w-full bg-transparent text-token-text-primary placeholder-token-text-tertiary resize-none px-4 pt-3.5 pb-2 outline-none text-sm max-h-52 min-h-[52px]"
             rows={1}
-            disabled={isLoading}
+            disabled={isLoading && !isStreaming}
             data-testid="chat-input"
           />
-          <button
-            onClick={handleSubmit}
-            disabled={!input.trim() || isLoading}
-            className="absolute right-2 bottom-2 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-white/10 transition-colors"
-            data-testid="send-button"
-          >
-            {isLoading ? (
-              <svg
-                className="animate-spin w-5 h-5 text-gray-300"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
+
+          {/* Bottom row with actions */}
+          <div className="flex items-center justify-between px-3 pb-2.5">
+            {/* Left action buttons */}
+            <div className="flex items-center gap-0.5">
+              <button
+                className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors text-token-text-secondary"
+                title="Attach file"
               >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                />
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                />
-              </svg>
+                <Paperclip className="w-4 h-4" />
+              </button>
+              <button
+                className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors text-token-text-secondary"
+                title="Search the web"
+              >
+                <Globe className="w-4 h-4" />
+              </button>
+              <button
+                className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors text-token-text-secondary"
+                title="Upload image"
+              >
+                <ImageIcon className="w-4 h-4" />
+              </button>
+              <button
+                className="p-1.5 rounded-lg hover:bg-token-surface-secondary transition-colors text-token-text-secondary"
+                title="Use voice"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Send / Stop button */}
+            {isStreaming ? (
+              <button
+                onClick={onStopStreaming}
+                className="p-1.5 rounded-full bg-token-text-primary text-token-main-surface-primary hover:opacity-80 transition-opacity"
+                data-testid="stop-button"
+                title="Stop generating"
+              >
+                <Square className="w-4 h-4" fill="currentColor" />
+              </button>
             ) : (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="text-gray-300"
+              <button
+                onClick={handleSubmit}
+                disabled={!input.trim() || isLoading}
+                className="p-1.5 rounded-full bg-token-text-primary text-token-main-surface-primary disabled:opacity-30 hover:opacity-80 transition-opacity disabled:hover:opacity-30"
+                data-testid="send-button"
               >
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
+                <ArrowUp className="w-4 h-4" strokeWidth={2.5} />
+              </button>
             )}
-          </button>
+          </div>
         </div>
-        <p className="text-xs text-gray-500 text-center mt-2">
-          ChatGPT Clone can make mistakes. Consider checking important information.
+
+        <p className="text-[11px] text-token-text-tertiary text-center mt-2">
+          ChatGPT can make mistakes. Consider checking important information.
         </p>
       </div>
     </div>

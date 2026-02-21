@@ -3,9 +3,12 @@ import { test, expect } from "@playwright/test";
 test.describe("Chat Functionality", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
+    await page.waitForSelector('[data-testid="welcome-screen"]', { timeout: 10000 });
   });
 
-  test("should send a message and receive a response", async ({ page }) => {
+  test("should send a message and receive a streaming response", async ({
+    page,
+  }) => {
     const chatInput = page.getByTestId("chat-input");
     const sendButton = page.getByTestId("send-button");
 
@@ -16,12 +19,17 @@ test.describe("Chat Functionality", () => {
     // Wait for user message to appear
     const userMessage = page.getByTestId("message-user").first();
     await expect(userMessage).toBeVisible();
-    await expect(userMessage.getByTestId("message-content")).toContainText("Hello");
+    await expect(userMessage.getByTestId("message-content")).toContainText(
+      "Hello"
+    );
 
-    // Wait for assistant response
+    // Wait for assistant response (streaming)
     const assistantMessage = page.getByTestId("message-assistant").first();
-    await expect(assistantMessage).toBeVisible({ timeout: 10000 });
-    await expect(assistantMessage.getByTestId("message-content")).not.toBeEmpty();
+    await expect(assistantMessage).toBeVisible({ timeout: 15000 });
+    // Wait for streaming to finish - content should not be empty
+    await expect(
+      assistantMessage.getByTestId("message-content")
+    ).not.toBeEmpty({ timeout: 15000 });
   });
 
   test("should send message with Enter key", async ({ page }) => {
@@ -32,7 +40,9 @@ test.describe("Chat Functionality", () => {
 
     const userMessage = page.getByTestId("message-user").first();
     await expect(userMessage).toBeVisible();
-    await expect(userMessage.getByTestId("message-content")).toContainText("Hey there");
+    await expect(userMessage.getByTestId("message-content")).toContainText(
+      "Hey there"
+    );
   });
 
   test("should not send empty messages", async ({ page }) => {
@@ -66,11 +76,9 @@ test.describe("Chat Functionality", () => {
     // Wait for both messages
     const userAvatar = page.getByTestId("avatar-user").first();
     await expect(userAvatar).toBeVisible();
-    await expect(userAvatar).toHaveText("U");
 
     const assistantAvatar = page.getByTestId("avatar-assistant").first();
-    await expect(assistantAvatar).toBeVisible({ timeout: 10000 });
-    await expect(assistantAvatar).toHaveText("AI");
+    await expect(assistantAvatar).toBeVisible({ timeout: 15000 });
   });
 
   test("should handle suggestion card clicks", async ({ page }) => {
@@ -81,21 +89,9 @@ test.describe("Chat Functionality", () => {
     const userMessage = page.getByTestId("message-user").first();
     await expect(userMessage).toBeVisible();
 
-    // Welcome screen should be gone (messages container should be visible)
+    // Welcome screen should be gone
     const messagesContainer = page.getByTestId("messages-container");
     await expect(messagesContainer).toBeVisible();
-  });
-
-  test("should show loading indicator while waiting for response", async ({ page }) => {
-    const chatInput = page.getByTestId("chat-input");
-    await chatInput.fill("Hello");
-    await chatInput.press("Enter");
-
-    // Loading indicator should appear briefly
-    const loadingIndicator = page.getByTestId("loading-indicator");
-    // It may be very quick, so we just check it eventually resolves
-    const assistantMessage = page.getByTestId("message-assistant").first();
-    await expect(assistantMessage).toBeVisible({ timeout: 10000 });
   });
 
   test("should handle multiple messages in conversation", async ({ page }) => {
@@ -105,15 +101,41 @@ test.describe("Chat Functionality", () => {
     await chatInput.fill("Hello");
     await chatInput.press("Enter");
 
-    // Wait for first response
-    await page.getByTestId("message-assistant").first().waitFor({ timeout: 10000 });
+    // Wait for first response to finish streaming
+    await page
+      .getByTestId("message-assistant")
+      .first()
+      .waitFor({ timeout: 15000 });
+    // Wait for streaming to complete by checking copy button appears
+    await page.getByTestId("copy-message").first().waitFor({ timeout: 15000 });
 
     // Send second message
     await chatInput.fill("Thank you");
     await chatInput.press("Enter");
 
-    // Wait for second response
-    await expect(page.getByTestId("message-user")).toHaveCount(2, { timeout: 10000 });
-    await expect(page.getByTestId("message-assistant")).toHaveCount(2, { timeout: 15000 });
+    // Wait for second user message and response
+    await expect(page.getByTestId("message-user")).toHaveCount(2, {
+      timeout: 15000,
+    });
+    await expect(page.getByTestId("message-assistant")).toHaveCount(2, {
+      timeout: 20000,
+    });
+  });
+
+  test("should show copy button on hover for assistant messages", async ({
+    page,
+  }) => {
+    const chatInput = page.getByTestId("chat-input");
+    await chatInput.fill("Hello");
+    await chatInput.press("Enter");
+
+    // Wait for response to complete
+    const assistantMessage = page.getByTestId("message-assistant").first();
+    await expect(assistantMessage).toBeVisible({ timeout: 15000 });
+
+    // Hover to reveal action buttons
+    await assistantMessage.hover();
+    const copyButton = page.getByTestId("copy-message").first();
+    await expect(copyButton).toBeVisible({ timeout: 15000 });
   });
 });
