@@ -6,19 +6,37 @@ const config: Config = {
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        "chat-bg": "#343541",
-        "chat-sidebar": "#202123",
-        "chat-input": "#40414f",
-        "chat-hover": "#2a2b32",
-        "chat-border": "#4d4d4f",
-        "chat-user": "#343541",
-        "chat-assistant": "#444654",
+        "token-main-surface-primary": "var(--main-surface-primary)",
+        "token-sidebar": "var(--token-sidebar)",
+        "token-surface-primary": "var(--surface-primary)",
+        "token-surface-secondary": "var(--surface-secondary)",
+        "token-text-primary": "var(--text-primary)",
+        "token-text-secondary": "var(--text-secondary)",
+        "token-text-tertiary": "var(--text-tertiary)",
+        "token-border": "var(--token-border)",
+        "token-code-header": "var(--code-header)",
+        "token-code-inline": "var(--code-inline)",
+      },
+      typography: {
+        DEFAULT: {
+          css: {
+            maxWidth: "none",
+          },
+        },
+        invert: {
+          css: {
+            "--tw-prose-body": "var(--text-primary)",
+            "--tw-prose-headings": "var(--text-primary)",
+          },
+        },
       },
     },
   },
   plugins: [],
 };
+
 export default config;
