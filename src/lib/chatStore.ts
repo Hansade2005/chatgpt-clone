@@ -1,4 +1,4 @@
-import { Conversation, Message } from "@/types/chat";
+import { Conversation, Message, ModelId } from "@/types/chat";
 
 // Simple in-memory store for conversations (no auth needed for demo)
 let conversations: Conversation[] = [];
@@ -14,7 +14,8 @@ function generateMessageId(): string {
 
 export function getConversations(): Conversation[] {
   return [...conversations].sort(
-    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    (a, b) =>
+      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
   );
 }
 
@@ -22,7 +23,10 @@ export function getConversation(id: string): Conversation | undefined {
   return conversations.find((c) => c.id === id);
 }
 
-export function createConversation(title: string = "New Chat"): Conversation {
+export function createConversation(
+  title: string = "New Chat",
+  model: ModelId = "gpt-4o"
+): Conversation {
   const now = new Date().toISOString();
   const conv: Conversation = {
     id: generateId(),
@@ -30,6 +34,7 @@ export function createConversation(title: string = "New Chat"): Conversation {
     created_at: now,
     updated_at: now,
     messages: [],
+    model,
   };
   conversations.push(conv);
   return conv;
@@ -52,8 +57,11 @@ export function addMessage(
   conv.messages.push(message);
   conv.updated_at = new Date().toISOString();
 
-  // Auto-title from first user message
-  if (conv.title === "New Chat" && role === "user" && conv.messages.length === 1) {
+  if (
+    conv.title === "New Chat" &&
+    role === "user" &&
+    conv.messages.length === 1
+  ) {
     conv.title = content.slice(0, 30) + (content.length > 30 ? "..." : "");
   }
 
