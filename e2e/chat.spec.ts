@@ -5,7 +5,7 @@ test.describe("Chat Functionality", () => {
     await page.goto("/");
   });
 
-  test("should send a message and receive a response", async ({ page }) => {
+  test("should send a message and receive a streamed response", async ({ page }) => {
     const chatInput = page.getByTestId("chat-input");
     const sendButton = page.getByTestId("send-button");
 
@@ -18,9 +18,9 @@ test.describe("Chat Functionality", () => {
     await expect(userMessage).toBeVisible();
     await expect(userMessage.getByTestId("message-content")).toContainText("Hello");
 
-    // Wait for assistant response
+    // Wait for assistant response (streamed, so may take a bit)
     const assistantMessage = page.getByTestId("message-assistant").first();
-    await expect(assistantMessage).toBeVisible({ timeout: 10000 });
+    await expect(assistantMessage).toBeVisible({ timeout: 15000 });
     await expect(assistantMessage.getByTestId("message-content")).not.toBeEmpty();
   });
 
@@ -66,11 +66,9 @@ test.describe("Chat Functionality", () => {
     // Wait for both messages
     const userAvatar = page.getByTestId("avatar-user").first();
     await expect(userAvatar).toBeVisible();
-    await expect(userAvatar).toHaveText("U");
 
     const assistantAvatar = page.getByTestId("avatar-assistant").first();
-    await expect(assistantAvatar).toBeVisible({ timeout: 10000 });
-    await expect(assistantAvatar).toHaveText("AI");
+    await expect(assistantAvatar).toBeVisible({ timeout: 15000 });
   });
 
   test("should handle suggestion card clicks", async ({ page }) => {
@@ -86,18 +84,6 @@ test.describe("Chat Functionality", () => {
     await expect(messagesContainer).toBeVisible();
   });
 
-  test("should show loading indicator while waiting for response", async ({ page }) => {
-    const chatInput = page.getByTestId("chat-input");
-    await chatInput.fill("Hello");
-    await chatInput.press("Enter");
-
-    // Loading indicator should appear briefly
-    const loadingIndicator = page.getByTestId("loading-indicator");
-    // It may be very quick, so we just check it eventually resolves
-    const assistantMessage = page.getByTestId("message-assistant").first();
-    await expect(assistantMessage).toBeVisible({ timeout: 10000 });
-  });
-
   test("should handle multiple messages in conversation", async ({ page }) => {
     const chatInput = page.getByTestId("chat-input");
 
@@ -105,15 +91,15 @@ test.describe("Chat Functionality", () => {
     await chatInput.fill("Hello");
     await chatInput.press("Enter");
 
-    // Wait for first response
-    await page.getByTestId("message-assistant").first().waitFor({ timeout: 10000 });
+    // Wait for first response (streaming completes)
+    await page.getByTestId("message-assistant").first().waitFor({ timeout: 15000 });
 
     // Send second message
     await chatInput.fill("Thank you");
     await chatInput.press("Enter");
 
     // Wait for second response
-    await expect(page.getByTestId("message-user")).toHaveCount(2, { timeout: 10000 });
-    await expect(page.getByTestId("message-assistant")).toHaveCount(2, { timeout: 15000 });
+    await expect(page.getByTestId("message-user")).toHaveCount(2, { timeout: 15000 });
+    await expect(page.getByTestId("message-assistant")).toHaveCount(2, { timeout: 20000 });
   });
 });

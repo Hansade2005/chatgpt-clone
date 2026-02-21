@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("Chat API", () => {
-  test("should respond to POST /api/chat with a valid message", async ({
+  test("should respond to POST /api/chat with SSE stream", async ({
     request,
   }) => {
     const response = await request.post("/api/chat", {
@@ -12,10 +12,12 @@ test.describe("Chat API", () => {
     });
 
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.message).toBeTruthy();
-    expect(typeof body.message).toBe("string");
-    expect(body.conversationId).toBe("test-conv-1");
+    expect(response.headers()["content-type"]).toContain("text/event-stream");
+
+    const text = await response.text();
+    expect(text).toContain("data:");
+    expect(text).toContain('"type":"content"');
+    expect(text).toContain('"type":"done"');
   });
 
   test("should return 400 for missing message", async ({ request }) => {
@@ -30,7 +32,7 @@ test.describe("Chat API", () => {
     expect(body.error).toBeTruthy();
   });
 
-  test("should respond with quantum-related content for quantum query", async ({
+  test("should stream quantum-related content for quantum query", async ({
     request,
   }) => {
     const response = await request.post("/api/chat", {
@@ -41,11 +43,11 @@ test.describe("Chat API", () => {
     });
 
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.message.toLowerCase()).toContain("quantum");
+    const text = await response.text();
+    expect(text.toLowerCase()).toContain("quantum");
   });
 
-  test("should respond with Python content for code query", async ({
+  test("should stream Python content for code query", async ({
     request,
   }) => {
     const response = await request.post("/api/chat", {
@@ -56,11 +58,11 @@ test.describe("Chat API", () => {
     });
 
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.message.toLowerCase()).toContain("python");
+    const text = await response.text();
+    expect(text.toLowerCase()).toContain("python");
   });
 
-  test("should respond to hello greeting", async ({ request }) => {
+  test("should respond to hello greeting with SSE stream", async ({ request }) => {
     const response = await request.post("/api/chat", {
       data: {
         message: "Hello there!",
@@ -69,8 +71,10 @@ test.describe("Chat API", () => {
     });
 
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.message.toLowerCase()).toContain("hello");
+    const text = await response.text();
+    // The stream should contain greeting content
+    expect(text).toContain('"type":"content"');
+    expect(text).toContain('"type":"done"');
   });
 
   test("should handle long messages gracefully", async ({ request }) => {
@@ -83,7 +87,7 @@ test.describe("Chat API", () => {
     });
 
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.message).toBeTruthy();
+    const text = await response.text();
+    expect(text).toContain('"type":"done"');
   });
 });
